@@ -1,6 +1,6 @@
-# IncidentTrainer (working title)
+# IncidentTrainer
 
-A browser game where you play the on-call engineer: a real server breaks, you find and fix the cause, keep people informed, and get scored.
+A browser game where you play the on-call engineer: a real server breaks, you find and fix the cause, keep people informed, and get scored. 
 
 **Status:** early development. Closed beta planned for December 2026.
 
