@@ -95,7 +95,7 @@ export function Waitlist() {
       )}
       <p className="mt-3 text-xs text-faint">
         <Link to="/privacy" className="underline hover:text-text">
-          What we store and how to have it deleted
+          What we store
         </Link>
       </p>
     </form>
