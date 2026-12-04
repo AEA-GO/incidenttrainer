@@ -1,6 +1,6 @@
 # Data model (DynamoDB)
 
-Version: **v0.2 (draft)**. Changes freely until v1; after v1, only through an ADR.
+Version: **v0.4 (draft)**. Changes freely until v1; after v1, only through an ADR.
 
 One table, `itr-main`: string keys `pk` and `sk`, on-demand, TTL attribute `expires_at` (Unix seconds), point-in-time recovery, deletion protection.
 Used by the API, the gateway, the cleanup Lambda and our scripts. Event and state formats are in [events.md](events.md) and [game-states.md](game-states.md).
@@ -21,7 +21,7 @@ Used by the API, the gateway, the cleanup Lambda and our scripts. Event and stat
 | Games this month | `COUNTER` | `MONTH#<YYYY-MM>` | `games` | none |
 | Cookie keys | `CONFIG` | `COOKIE_KEYS` | `current` (kid), `keys` (`{kid: {secret, created_at}}`); contract 5 | none |
 | Limits | `CONFIG` | `LIMITS` | `max_running` (5), `games_per_code` (6), `games_per_day` (3), `max_games_month` (e.g. 400 for $15), `boot_timeout_s` (180), `idle_timeout_s` (300) | none |
-| Waitlist | `WAITLIST` | `EMAIL#<lower-case email>` | `consent` (true), `consent_text_version`, `at` | none (deleted after the launch emails) |
+| Waitlist | `WAITLIST` | `EMAIL#<lower-cased email>` | `consent` (true), `consent_text_version`, `created_at` | 30 days (`expires_at` = created + 30 days) |
 
 Notes:
 - `game_id`: 22 random URL-safe characters (128 bits), so ids can't be guessed.
@@ -29,6 +29,7 @@ Notes:
 - Dates for the per-day limit use **Europe/Kyiv**.
 - Event keys include the writer and its counter, so the gateway can copy the same event twice without creating a duplicate.
 - Limits live in the table, so we can change them (e.g. raise the monthly cap) without a deploy.
+- Waitlist: one item per email. Signing up again changes nothing, unless the item has already expired (TTL removes items late), then it is replaced. `created_at` is written like a game's (`2026-12-08T18:45:00.000Z`).
 
 ## Access patterns
 
@@ -74,9 +75,10 @@ The cleanup Lambda sets `COUNTER / RUNNING` to the real number of servers every 
 
 ## Privacy
 
-Stored about a player: invite code, nickname, game events, feedback text. Waitlist: email and consent. No IP addresses, no browser data. Game data is deleted by TTL after 30 days.
+Stored about a player: invite code, nickname, game events (including status updates the player types), feedback text. With each invite code: our note of who got it. Waitlist: email and consent. No IP addresses, no browser data.
+
+How long: game data and waitlist items expire by TTL after 30 days (the per-day count after 2); TTL removes them a little later, and point-in-time recovery can still restore them for up to 35 days after that. Invite codes have no TTL. The email is never logged. The website's `/privacy` page says the same to players; change both together.
 
 ## Open
 
-- Whether the waitlist belongs in this table or a separate one (it has no TTL and different rules).
 - A GSI is not needed for the MVP; add one only if a new question can't be answered with the keys above.

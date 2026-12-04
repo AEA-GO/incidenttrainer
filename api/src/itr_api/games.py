@@ -17,6 +17,7 @@ from itr_api.launcher import Server
 KYIV = ZoneInfo("Europe/Kyiv")  # the per-day limit uses Kyiv dates (data-model.md)
 DAY_S = 86400
 GAME_TTL_S = 30 * DAY_S
+WAITLIST_TTL_S = 30 * DAY_S
 KEYS_CACHE_S = 300  # contract 5: both sides cache the cookie keys for 5 minutes
 
 DEFAULT_LIMITS = {
@@ -562,6 +563,34 @@ class GameStore:
                 "expires_at": int(now) + GAME_TTL_S,
             }
         )
+
+    # ----- waitlist (contract 3) -------------------------------------------------------
+    def join_waitlist(self, email: str, consent_text_version: str) -> None:
+        """One item per lower-cased email; a repeat changes nothing (not even the expiry).
+
+        An expired item that TTL hasn't removed yet is replaced, so joining again works."""
+        from botocore.exceptions import ClientError
+
+        now = self.clock()
+        try:
+            self.table.put_item(
+                Item={
+                    "pk": "WAITLIST",
+                    "sk": f"EMAIL#{email}",
+                    "consent": True,
+                    "consent_text_version": consent_text_version,
+                    "created_at": iso_ms(now),
+                    "expires_at": int(now) + WAITLIST_TTL_S,
+                },
+                ConditionExpression="attribute_not_exists(pk) OR expires_at < :now",
+                ExpressionAttributeValues={":now": int(now)},
+            )
+        except ClientError as error:
+            if (
+                error.response.get("Error", {}).get("Code")
+                != "ConditionalCheckFailedException"
+            ):
+                raise
 
     def code_games(self, code: str) -> list[dict]:
         """The code's games, oldest first (labs page: which labs are done)."""

@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: IncidentTrainer session API
-  version: 0.2.0
+  version: 0.4.0
   description: |
     Contract 3: between the website and the API (FastAPI on Lambda), served under `/api` on our one domain.
-    Draft v0.2. Changes freely until v1; after v1, only through an ADR.
+    Draft v0.4. Changes freely until v1; after v1, only through an ADR.
 
     - Who the player is: the invite code, sent in the `X-Invite-Code` header (never in the URL).
       This works whether the website remembers the code or the player types it each time.
@@ -215,6 +215,10 @@ paths:
   /waitlist:
     post:
       summary: Join the waitlist
+      description: |
+        Public, no invite code. One item per lower-cased email (data-model.md), kept 30 days.
+        The answer is the same whether or not the email was already on the list.
+        The API stores the version of the consent text the website shows. The email is never logged or sent back.
       security: []
       requestBody:
         required: true
@@ -222,15 +226,28 @@ paths:
           application/json:
             schema:
               type: object
-              required: [email, consent, consent_text_version]
+              required: [email, consent]
               additionalProperties: false
               properties:
                 email: { type: string, format: email, maxLength: 254 }
                 consent: { type: boolean, const: true }
-                consent_text_version: { type: string, examples: ["2026-11-v1"] }
+                referral_note:
+                  type: string
+                  description: Honeypot, hidden by the form and sent empty. If filled, the answer is the same but nothing is stored.
+            example: { email: someone@example.com, consent: true, referral_note: "" }
       responses:
         "204": { description: Saved (also when the email was already on the list) }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "422":
+          description: "`bad_request`: consent is not true, or the email is not plausible"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "500":
+          description: "`internal`: nothing was saved"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
 components:
   securitySchemes:
