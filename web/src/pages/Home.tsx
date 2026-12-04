@@ -1,5 +1,6 @@
 import { InviteBox } from "../components/InviteBox";
 import { Eyebrow, GITHUB, Page } from "../components/Layout";
+import { Waitlist } from "../components/Waitlist";
 
 const STEPS = [
   ["01", "Get paged", "Something on the shop's server breaks. You acknowledge the page and the clock starts."],
@@ -58,6 +59,14 @@ export function Home() {
             Get in touch
           </a>
         </div>
+      </section>
+
+      <section id="waitlist" className="grid gap-6 border-t border-line py-16 md:grid-cols-2">
+        <div>
+          <h2 className="font-display text-2xl font-black">No invite code yet?</h2>
+          <p className="mt-2 text-sm text-muted">Leave your email to hear about getting access.</p>
+        </div>
+        <Waitlist />
       </section>
     </Page>
   );

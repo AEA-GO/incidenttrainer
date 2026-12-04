@@ -28,7 +28,10 @@ export function Footer() {
           <span className="font-display font-black text-text">IncidentTrainer</span>
           <span className="ml-4">Free during the beta.</span>
         </p>
-        <a href={GITHUB} className="underline hover:text-text">GitHub</a>
+        <div className="flex gap-6">
+          <Link to="/privacy" className="underline hover:text-text">Privacy</Link>
+          <a href={GITHUB} className="underline hover:text-text">GitHub</a>
+        </div>
       </div>
     </footer>
   );

@@ -125,6 +125,9 @@ async function call<T>(method: string, path: string, body?: unknown, code?: stri
 }
 
 export const api = {
+  // Public: `null` keeps the invite code out, so an email is never sent together with it.
+  joinWaitlist: (email: string, consent: boolean, referralNote: string) =>
+    call<void>("POST", "/waitlist", { email, consent, referral_note: referralNote }, null),
   invite: (code: string) => call<Invite>("GET", "/invite", undefined, code),
   course: () => call<Course>("GET", "/course"),
   lab: (labId: string) => call<LabCard>("GET", `/labs/${encodeURIComponent(labId)}`),

@@ -7,7 +7,7 @@ What sits behind a contract can change freely; a contract itself changes only th
 | --- | --- | --- | --- | --- |
 | 1 | Lab file format, world manifest and verb menu | labs repo and agent | [lab-format.md](lab-format.md), [lab-format.schema.json](lab-format.schema.json), [world.schema.json](world.schema.json) | draft v0.1 |
 | 2 | Agent API (player 8080, control 8081) | gateway and agent | [agent-api.yaml](agent-api.yaml) | draft v0.1 |
-| 3 | Session API `/api/*` | website and API | [session-api.yaml](session-api.yaml) | draft v0.2 |
+| 3 | Session API `/api/*` | website and API | [session-api.yaml](session-api.yaml) | draft v0.4 |
 | 4 | Server launcher (start, stop, address, list) | API/cleanup and EC2 | [launcher.md](launcher.md) | draft v0.1 |
 | 5 | Game path `/s/<id>/*` and signed cookie | browser and gateway | [game-path.md](game-path.md) | draft v0.1 |
 | 6 | `score(scoring, events) -> result` | event log and results | [score.md](score.md) | draft v0.2 |
@@ -18,7 +18,7 @@ Shared by several contracts:
 | --- | --- | --- |
 | [events.md](events.md) | the game diary: every event type and its fields | draft v0.2 |
 | [game-states.md](game-states.md) | the stages of a game and who may change them | draft v0.2 |
-| [data-model.md](data-model.md) | DynamoDB items, keys and the start/end transactions | draft v0.2 |
+| [data-model.md](data-model.md) | DynamoDB items, keys and the start/end transactions | draft v0.4 |
 
 Examples (fictional, safe to be public): [examples/example-lab.yaml](examples/example-lab.yaml) and [examples/example-world.yaml](examples/example-world.yaml). The event diaries in events.md and the worked scores in score.md are games of that example lab.
 

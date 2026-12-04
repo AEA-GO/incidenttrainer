@@ -32,6 +32,17 @@ describe("the site", () => {
     expect(screen.getByText("This link has no valid invite code.")).toBeTruthy();
   });
 
+  it("home page has the waitlist, and the footer links the privacy page", () => {
+    at("/");
+    expect(screen.getByLabelText("Your email")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Privacy" }).getAttribute("href")).toBe("/privacy");
+  });
+
+  it("the privacy page opens as a direct link", () => {
+    at("/privacy");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("What we store about you");
+  });
+
   it("unknown pages get a 404 page", () => {
     at("/no/such/page");
     expect(screen.getByText("Nothing on call here.")).toBeTruthy();

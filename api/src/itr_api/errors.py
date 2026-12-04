@@ -30,11 +30,16 @@ KNOWN = {
 
 class ApiError(Exception):
     def __init__(
-        self, code: str, retry_after_s: int | None = None, message: str | None = None
+        self,
+        code: str,
+        retry_after_s: int | None = None,
+        message: str | None = None,
+        status: int | None = None,  # only where the contract gives the code another one
     ):
         super().__init__(code)
         self.code = code
-        self.status, default = KNOWN[code]
+        default_status, default = KNOWN[code]
+        self.status = status or default_status
         self.message = message or default
         self.retry_after_s = retry_after_s
 
