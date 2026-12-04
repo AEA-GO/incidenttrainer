@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: IncidentTrainer agent API
-  version: 0.1.0
+  version: 0.2.0
   description: |
-    Contract 2: the agent (the referee) on every game server. Draft v0.1. Changes freely until v1; after v1, only through an ADR.
+    Contract 2: the agent (the referee) on every game server. Draft v0.2. Changes freely until v1; after v1, through a reviewed PR.
 
     Two listeners:
     - **Player API, port 8080, paths `/v1/*`.** Reached only through the gateway: the browser calls
@@ -88,7 +88,8 @@ paths:
       tags: [player]
       summary: Press an action button
       description: |
-        Allowed in `ready`, `paged`, `investigating`, `watching` (pressing a button doesn't acknowledge the page).
+        Allowed in `paged`, `investigating`, `watching` (pressing a button doesn't acknowledge the page).
+        Before the page (`ready`): `409 not_paged`; nothing runs, no event is written and the key isn't used up.
         Runs the verb as a real command (≤ 30 s), writes an `action` event, and returns the command and its output.
         One action at a time per game (`429 busy`); at most 30 per minute (`429 too_fast`).
         `Idempotency-Key` is required: repeating a key within 10 minutes returns the first result without running the command again.
@@ -118,7 +119,9 @@ paths:
           description: The command ran (it may still have failed; see `exit_code`)
           content: { application/json: { schema: { $ref: "#/components/schemas/ActionResult" } } }
         "404": { $ref: "#/components/responses/UnknownAction" }
-        "409": { $ref: "#/components/responses/WrongState" }
+        "409":
+          description: "`not_paged` (before the page), `game_over` or `not_ready`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "422": { $ref: "#/components/responses/BadInput" }
         "429": { $ref: "#/components/responses/TooFast" }
 
@@ -291,8 +294,9 @@ paths:
       summary: Bind this server to one game and set the control token (once per boot)
       description: |
         Accepted once, and only after `booted` is true. From then on every other control call needs `Authorization: Bearer <token>`.
-        Before answering, the agent starts Grafana with the game's sub-path
-        (`root_url = <public_base_url>/s/<game_id>/grafana/`, contract 5) and waits until it is healthy (≤ 30 s).
+        Answers at once. In the background the agent restarts Grafana with the game's sub-path
+        (`root_url = <public_base_url>/s/<game_id>/grafana/`, contract 5). After the restart it waits
+        about 2 minutes for it to be healthy. Progress: `components.grafana` in `/control/v1/ready`.
         The player cannot reach the server before this call: the gateway serves nothing but the boot screen for a `booting` game.
       security: []
       requestBody:
@@ -306,14 +310,15 @@ paths:
               properties:
                 game_id: { type: string, pattern: "^[A-Za-z0-9_-]{22}$" }
                 token: { type: string, pattern: "^[A-Za-z0-9_-]{43}$", description: "32 random bytes, base64url without padding" }
-                public_base_url: { type: string, pattern: "^https://[a-z0-9.-]+$", examples: ["https://drer7le45ultl.cloudfront.net"] }
+                public_base_url:
+                  type: string
+                  pattern: "^(https://[a-z0-9.-]+|http://localhost(:[0-9]{2,5})?)$"
+                  description: "`http://localhost[:port]` is for the laptop setup only"
+                  examples: ["https://drer7le45ultl.cloudfront.net", "http://localhost:8088"]
       responses:
-        "204": { description: Claimed; Grafana is up }
+        "204": { description: Claimed }
         "409":
           description: "`already_claimed` or `not_booted`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "503":
-          description: "`grafana_failed`: Grafana did not become healthy in time"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   /control/v1/runbook:
@@ -456,9 +461,9 @@ components:
           properties:
             code:
               type: string
-              enum: [bad_request, wrong_game, not_ready, wrong_state, game_over, unknown_action, unknown_message, bad_input, busy, too_fast,
+              enum: [bad_request, wrong_game, not_ready, wrong_state, not_paged, game_over, unknown_action, unknown_message, bad_input, busy, too_fast,
                      already_answered, no_hints_left, hint_not_yet, unauthorized, already_claimed, not_booted, not_claimed,
-                     already_loaded, invalid_runbook, already_ended, grafana_failed, internal]
+                     already_loaded, invalid_runbook, already_ended, internal]
             message: { type: string }
             retry_after_s: { type: integer }
 
@@ -555,7 +560,9 @@ components:
       properties:
         game_id: { type: string }
         state: { $ref: "#/components/schemas/GameState" }
-        end_reason: { $ref: "#/components/schemas/EndReason" }
+        end_reason:
+          description: "`null` until the game ends"
+          oneOf: [{ $ref: "#/components/schemas/EndReason" }, { type: "null" }]
         severity: { enum: [SEV2, SEV1] }
         reopened: { type: boolean }
         clock:
@@ -570,7 +577,7 @@ components:
           required: [fired, acknowledged]
           properties:
             fired: { type: boolean }
-            title: { type: string, examples: ["Checkout error rate 34%"] }
+            title: { type: [string, "null"], description: "null before the page", examples: ["Checkout error rate 34%"] }
             acknowledged: { type: boolean }
             acknowledged_t: { type: [integer, "null"] }
         health:
@@ -717,9 +724,11 @@ components:
           properties: { name: { type: string }, version: { type: string } }
         components:
           type: object
-          description: For the boot screen's progress lines
-          additionalProperties: { enum: [starting, up, failed] }
-          examples: [{ shop: up, monitoring: up, grafana: starting }]
+          description: "For progress lines. A key appears once that part has begun: `grafana` after `claim`, `terminal` (labs with a terminal) after the runbook is pushed; after a game ends, `terminal: stopped` can appear for any lab."
+          properties:
+            grafana: { enum: [starting, ready, failed] }
+            terminal: { enum: [starting, ready, failed, stopped] }
+          examples: [{ grafana: starting, terminal: ready }]
 
     RunbookPush:
       type: object
@@ -740,11 +749,13 @@ components:
 
     Report:
       type: object
-      required: [game_id, state, severity, reopened, last_seq, events]
+      required: [game_id, state, end_reason, severity, reopened, last_seq, events]
       properties:
         game_id: { type: string }
         state: { $ref: "#/components/schemas/GameState" }
-        end_reason: { $ref: "#/components/schemas/EndReason" }
+        end_reason:
+          description: "`null` until the game ends"
+          oneOf: [{ $ref: "#/components/schemas/EndReason" }, { type: "null" }]
         severity: { enum: [SEV2, SEV1] }
         reopened: { type: boolean }
         last_seq: { type: integer, description: "Highest agent seq so far; when state is ended and this equals the last returned seq, the copy is complete" }

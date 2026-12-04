@@ -1,6 +1,6 @@
 # Game states
 
-Version: **v0.2 (draft)**. Changes freely until v1; after v1, only through an ADR.
+Version: **v0.3 (draft)**. Changes freely until v1; after v1, through a reviewed PR.
 
 A game is always in exactly one state. The state is stored on the game's `META` item in DynamoDB (`state`, plus `end_reason` once ended) and returned by the agent's `GET /state`.
 Every state change is caused by an event from [events.md](events.md); the state is never changed without writing that event.
@@ -41,7 +41,7 @@ Every state change is caused by an event from [events.md](events.md); the state 
 
 | `end_reason` | When | Scored as |
 | --- | --- | --- |
-| `resolved` | the watch passed | normal score |
+| `resolved` | the watch passed, or Resolve passed in a lab with no watch | normal score |
 | `unresolved` | 40 minutes reached without a passed watch | no speed or correctness points, except half when time ran out during a holding watch |
 | `gave_up` | player clicked Give up | like `unresolved` |
 | `abandoned` | no browser request for 5 minutes | like `unresolved`; not counted as "finished" in beta numbers |
@@ -60,7 +60,7 @@ Every state change is caused by an event from [events.md](events.md); the state 
 | `investigating` | `watching` | `resolve_passed` | agent |
 | `investigating` | `investigating` | `resolve_failed` (no change, penalty only) | agent |
 | `watching` | `investigating` | `reopened` (severity becomes SEV1, `reopened: true`) | agent |
-| `watching` | `ended` (resolved) | `watch_passed` | agent |
+| `watching` | `ended` (resolved) | `watch_passed`; in a lab with no watch (`watch.seconds: 0`), `resolve_passed`, then `ended` at once with no `watch_passed` | agent |
 | `ready`, `paged`, `investigating`, `watching` | `ended` (gave_up) | `gave_up` | agent |
 | `paged`, `investigating`, `watching` | `ended` (unresolved) | `time_limit` | agent |
 | `ready`, `paged`, `investigating`, `watching` | `ended` (abandoned) | `heartbeat_lost`, then `ended` | gateway detects it; the agent writes `ended` (the gateway only if the agent can't be reached) |

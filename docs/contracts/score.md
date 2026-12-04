@@ -1,6 +1,6 @@
 # Contract 6: score
 
-Version: **v0.2 (draft)**. Changes freely until v1; after v1, only through an ADR.
+Version: **v0.3 (draft)**. Changes freely until v1; after v1, through a reviewed PR.
 
 ```
 score(scoring, events) -> result
@@ -49,6 +49,7 @@ Below, `1800` and `75` stand for `speed_zero_s` and `health_full`.
 
 - `got` values keep 1 decimal. `score` is the total rounded half up to a whole number, clamped to 0-100.
 - `lost` has **one line for every rule that lost points**, with a plain-words reason. This is what the results page shows as "a reason for every lost point".
+- `version` names the scoring rules, not this document: it stays `score-v0.2` until a rule changes.
 - `grade_caps` lists why a grade was limited (`reopened`, `hints_used`, `not_resolved`).
 - Games that can't be scored return `{"version": "score-v0.2", "scored": false, "why": "..."}` (see Not scored).
 
@@ -71,6 +72,8 @@ Total 100. Then penalties are subtracted.
 - `reopened`: any `reopened` event.
 - `fix_held`: `end_reason = resolved`, or `end_reason = unresolved` with `time_limit.data.watch_cut_short = true` and no `reopened` after the last `resolve_passed`.
 - `updates`: all `status_update` events, in order.
+
+A lab with `watch.seconds: 0` has no watch: the game ends at Resolve. A passing Resolve writes `resolve_passed` (with `watch_seconds: 0`) and the game ends `resolved` at once, with no `watch_passed`.
 
 ## Rules
 
@@ -114,7 +117,7 @@ Each rule is a share of the communication weight (Intern 10, Junior 20). If the 
 | `comm.honest` | 15% | every chat reply has `tone = honest` | share of honest replies; no replies at all = 0 |
 
 Details:
-- **Promise:** an update with `next_update_t` that is earlier than `end_t`. It is kept if another update comes at `t <= next_update_t + 60` (one minute of grace). If no promise fell due before the end, `comm.promises` is full.
+- **Promise:** an update with `next_update_t` that is earlier than `end_t`. It is kept if another update comes at `t <= next_update_t + 60` (one minute of grace). A promise with no such update is not counted if its minute of grace runs past the end of the game (`next_update_t + 60 >= end_t`). If no promise is counted, `comm.promises` is full.
 - **Truthful:** saying `investigating` or `identified` while things already work is not a lie; only claiming recovery too early is.
 
 Reason examples: "Acknowledged at 3:05. Target: within 2:00." / "First status update came 7:10 after acknowledging. Target: within 5:00." / "Promised an update by 13:10, posted it at 15:40." / "Status page said Monitoring while checkout was still failing." / "1 of 2 replies to colleagues was overconfident."

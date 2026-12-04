@@ -1,6 +1,6 @@
 # Events (the game diary)
 
-Version: **v0.2 (draft)**. Changes freely until v1; after v1, only through an ADR.
+Version: **v0.3 (draft)**. Changes freely until v1; after v1, through a reviewed PR.
 
 Every game has one diary: a list of events, each written once and never changed.
 Everything after the game is computed from it: the score (`score(runbook, events)`), the player's timeline on the results page, and the beta numbers.
@@ -10,7 +10,7 @@ Game states are described in [game-states.md](game-states.md).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `seq` | integer >= 1 | Counter per writer per game (1, 2, 3...). Breaks ties when two events share `at`. |
+| `seq` | integer >= 1 | Unique per writer per game. The agent counts (1, 2, 3...); other writers use a fixed number per type (below). Breaks ties when two events share `at`. |
 | `at` | string, RFC 3339 UTC with ms | Wall-clock time, e.g. `2026-12-08T18:03:12.345Z`. |
 | `t` | integer or `null` | Game time in seconds since the page (the page is `t = 0`). Only the agent knows game time, so `t` is `null` for events written by others and for agent events before the page. |
 | `by` | `agent` \| `gateway` \| `api` \| `cleanup` | Who wrote it. |
@@ -18,6 +18,14 @@ Game states are described in [game-states.md](game-states.md).
 | `data` | object | Fields for that type (may be `{}`). |
 
 Order: sort by `at`, then `by`, then `seq`.
+
+**Fixed `seq` numbers.** Each of these events happens at most once per writer per game, so writing one twice gives the same key (data-model.md), not a second event.
+
+| `by` | `seq` per type |
+| --- | --- |
+| `api` | `game_created` 1, `server_started` 2, `server_terminated` 3, `boot_failed` 4, `ended` 5 |
+| `gateway` | `agent_ready` 1, `heartbeat_lost` 2, `ended` 3 |
+| `cleanup` | `server_terminated` 1, `boot_failed` 2, `ended` 3 |
 
 ## Rules
 
@@ -50,7 +58,11 @@ Order: sort by `at`, then `by`, then `seq`.
 | `chat_message` | agent | Dana or Sam writes | `message_id` (the lab's id; `<id>-r` for a reaction; `chase-<n>` for a chase), `from` (`dana` \| `sam`), `text`, `kind` (`scripted` \| `chase` \| `reaction`) |
 | `chat_reply` | agent | player picks a reply | `message_id`, `option_id`, `text`, `tone` (`honest` \| `overconfident` \| `deflecting`) |
 | `status_update` | agent | player posts a status update | `affected` (text), `doing` (text), `next_update_t` (integer game seconds or `null`; converted from the in-world time the player typed), `page_state` (`investigating` \| `identified` \| `monitoring` \| `resolved`), `fields_filled` (0-4), `checks_passing` (boolean: were the success checks passing at that moment) |
-| `update_overdue` | agent | a promised update time passed without an update | `due_t` |
+| `update_overdue` | agent | one minute after the time promised in the latest status update, if no later update has come; written together with the chase message | `due_t` (the promised time) |
+
+**Chases** (`kind: chase`) come in two kinds, both set by the lab (contract 1): *overdue* (with `update_overdue`) and *silence* (no status update for a set time). A status update restarts the silence timer, and so does any chase.
+
+**Reserved ids.** `chase-<n>` and `<id>-r` are made by the agent, so a lab's own message id must not start with `chase-` or end with `-r`; the agent refuses such a runbook.
 
 ### Investigation and actions
 

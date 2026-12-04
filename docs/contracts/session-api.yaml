@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: IncidentTrainer session API
-  version: 0.2.0
+  version: 0.3.0
   description: |
     Contract 3: between the website and the API (FastAPI on Lambda), served under `/api` on our one domain.
-    Draft v0.2. Changes freely until v1; after v1, only through an ADR.
+    Draft v0.3. Changes freely until v1; after v1, through a reviewed PR.
 
     - Who the player is: the invite code, sent in the `X-Invite-Code` header (never in the URL).
       This works whether the website remembers the code or the player types it each time.
@@ -174,7 +174,7 @@ paths:
   /results/{game_id}:
     get:
       summary: Everything for the results page
-      description: Only for ended and scored games. Needs the code that started the game, because it contains the debrief.
+      description: Only for ended and scored games (a game that can't be scored has no results and no debrief). Needs the code that started the game, because it contains the debrief.
       parameters:
         - $ref: "#/components/parameters/GameId"
       responses:
@@ -186,7 +186,7 @@ paths:
         "401": { $ref: "#/components/responses/BadCode" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: "`not_ended` or `not_scored_yet`"
+          description: "`not_ended`, `not_scored_yet`, or `not_scored` (the game failed to start or ended before the page; retrying won't help)"
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -295,7 +295,7 @@ components:
           properties:
             code:
               type: string
-              enum: [bad_request, bad_code, code_disabled, not_found, out_of_games, daily_limit, all_servers_busy, budget_exhausted, start_failed, not_ended, not_scored_yet, internal]
+              enum: [bad_request, bad_code, code_disabled, not_found, out_of_games, daily_limit, all_servers_busy, budget_exhausted, start_failed, not_ended, not_scored_yet, not_scored, internal]
             message: { type: string, description: Plain words, safe to show to the player }
             retry_after_s: { type: integer }
 
