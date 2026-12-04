@@ -295,8 +295,8 @@ paths:
       description: |
         Accepted once, and only after `booted` is true. From then on every other control call needs `Authorization: Bearer <token>`.
         Answers at once. In the background the agent restarts Grafana with the game's sub-path
-        (`root_url = <public_base_url>/s/<game_id>/grafana/`, contract 5) and waits for it to be healthy
-        (about 2 minutes at most). Progress: `components.grafana` in `/control/v1/ready`.
+        (`root_url = <public_base_url>/s/<game_id>/grafana/`, contract 5). After the restart it waits
+        about 2 minutes for it to be healthy. Progress: `components.grafana` in `/control/v1/ready`.
         The player cannot reach the server before this call: the gateway serves nothing but the boot screen for a `booting` game.
       security: []
       requestBody:
@@ -577,7 +577,7 @@ components:
           required: [fired, acknowledged]
           properties:
             fired: { type: boolean }
-            title: { type: string, examples: ["Checkout error rate 34%"] }
+            title: { type: [string, "null"], description: "null before the page", examples: ["Checkout error rate 34%"] }
             acknowledged: { type: boolean }
             acknowledged_t: { type: [integer, "null"] }
         health:
@@ -724,7 +724,7 @@ components:
           properties: { name: { type: string }, version: { type: string } }
         components:
           type: object
-          description: "For progress lines. A key appears once that part has begun: `grafana` after `claim`, `terminal` (labs with a terminal) after the runbook is pushed."
+          description: "For progress lines. A key appears once that part has begun: `grafana` after `claim`, `terminal` (labs with a terminal) after the runbook is pushed; after a game ends, `terminal: stopped` can appear for any lab."
           properties:
             grafana: { enum: [starting, ready, failed] }
             terminal: { enum: [starting, ready, failed, stopped] }
