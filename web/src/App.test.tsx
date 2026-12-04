@@ -92,4 +92,27 @@ describe("forgetting the invite code", () => {
     at("/labs/example-lab");
     await forget();
   });
+
+  it("not while a shift is starting", async () => {
+    at("/labs/example-lab");
+    const link = await screen.findByRole<HTMLButtonElement>("button", { name: "Forget this code" });
+    expect(link.disabled).toBe(false);
+    vi.mocked(fetch).mockImplementation(() => new Promise<Response>(() => {})); // never answers
+    fireEvent.change(screen.getByLabelText("Your nickname"), { target: { value: "nightowl" } });
+    fireEvent.click(screen.getByRole("button", { name: "Start shift" }));
+    expect(link.disabled).toBe(true);
+    fireEvent.click(link);
+    expect(localStorage.getItem("itr.invite")).toBe("K7QM4XPA");
+    expect(screen.queryByLabelText("Have an invite code?")).toBeNull();
+  });
+
+  it("is not offered when no code is saved", async () => {
+    localStorage.clear();
+    for (const path of ["/labs", "/labs/example-lab"]) {
+      at(path);
+      expect(await screen.findByText(/You need an invite code to play/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Forget this code" })).toBeNull();
+      cleanup();
+    }
+  });
 });
