@@ -2,6 +2,7 @@
 
     uv run --with "botocore[crt]" python scripts/waitlist.py list
 
+Sign-ups are deleted 30 days after joining (TTL), so list them before then.
 Prints each email with the day it joined (UTC), oldest first. A line is marked if there
 is no consent or its expires_at has passed (TTL deletion can lag): don't mail those.
 Emails are personal data: never paste the output into the repo, a PR or a public chat.

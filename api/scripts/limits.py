@@ -21,17 +21,30 @@ KEY = {"pk": "CONFIG", "sk": "LIMITS"}
 # also in the item, but nothing reads it (the gateway has its own constant), so no option.
 OPTIONS = {
     "--monthly-games": ("max_games_month", 0, "games per calendar month (UTC), all"),
-    "--max-running": ("max_running", 0, "game servers at the same time"),
+    "--max-running": (
+        "max_running",
+        0,
+        (
+            "games not yet ended at the same time (a just-ended game's server can live "
+            "a few minutes longer)"
+        ),
+    ),
     "--games-per-day": ("games_per_day", 0, "per invite code per day (Kyiv)"),
     "--games-per-code": (
         "games_per_code",
         0,
-        "only for a code without its own games_total (invite_codes.py always sets it)",
+        (
+            "only changes the number shown for a code without games_total; the start "
+            "check uses the games_total on the code (set by invite_codes.py)"
+        ),
     ),
     "--boot-timeout-s": (
         "boot_timeout_s",
         1,
-        "seconds before cleanup fails a game that is still booting",
+        (
+            "cleanup (every 5 min) fails a game still booting after this many seconds "
+            "plus 60"
+        ),
     ),
 }
 UNREAD = ("idle_timeout_s",)
