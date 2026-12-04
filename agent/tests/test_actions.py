@@ -202,3 +202,35 @@ def test_show_config_masks_secrets(world, runner):
     assert "hunter2" not in output
     assert "DB_PASSWORD=***" in output
     assert "SEARCH_V2=true" in output
+
+
+def test_deploy_and_restart_as_fault_steps(world, runner, tmp_path):
+    # Ship a newer version already on the server, then restart.
+    (tmp_path / ".env").write_text("CATALOG_VERSION=2.0.0\n")
+    service = dataclasses.replace(
+        world.services["catalog"], versions=("2.0.0", "2.1.0")
+    )
+    rich = dataclasses.replace(world, services={**world.services, "catalog": service})
+    verbs = Verbs(rich, runner)
+    step = {"verb": "deploy", "target": "catalog", "params": {"version": "2.1.0"}}
+    result = verbs.run_fault_step(step)
+    assert result.output.startswith("catalog: 2.0.0 -> 2.1.0")
+    assert "CATALOG_VERSION=2.1.0" in (tmp_path / ".env").read_text()
+    assert runner.calls[-1][0][-3:] == ["up", "-d", "catalog"]
+    assert verbs.rollback("catalog").output.startswith("catalog: 2.1.0 -> 2.0.0")
+    with pytest.raises(VerbError, match="no version 9.9.9"):
+        verbs.run_fault_step({**step, "params": {"version": "9.9.9"}})
+    verbs.run_fault_step({"verb": "restart", "target": "catalog"})
+    assert runner.calls[-1][0][-2:] == ["restart", "catalog"]
+
+
+def test_a_runbook_deploying_a_missing_version_is_refused(world, push):
+    from itr_agent.runbook import validate_runbook
+
+    runbook = {
+        **push["runbook"],
+        "fault": [
+            {"verb": "deploy", "target": "catalog", "params": {"version": "9.9.9"}}
+        ],
+    }
+    assert any("no version '9.9.9'" in p for p in validate_runbook(runbook, world))

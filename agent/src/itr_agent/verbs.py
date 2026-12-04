@@ -5,7 +5,7 @@ Rules:
 - Commands run as argument lists (never through a shell), so no input can inject one.
 - `command` in a result is a readable equivalent for the player, not what runs.
 
-Fault verbs supported so far: set_config, set_flag.
+Fault verbs supported so far: set_config, set_flag, deploy, restart.
 Button verbs: restart, rollback, scale, set_config, set_flag, clear_logs,
 show_config, show_status, show_versions.
 """
@@ -28,7 +28,7 @@ MAX_OUTPUT = 4000
 COMMAND_TIMEOUT_S = 30
 MAX_REPLICAS = 3
 
-SUPPORTED_FAULT_VERBS = {"set_config", "set_flag"}
+SUPPORTED_FAULT_VERBS = {"set_config", "set_flag", "deploy", "restart"}
 BUTTON_VERBS = {
     "restart",
     "rollback",
@@ -213,6 +213,27 @@ class Verbs:
             raise VerbError(f"{service} has no earlier version to roll back to")
         return current, versions[versions.index(current) - 1]
 
+    def deploy(self, service: str, version: str) -> VerbResult:
+        """Ship a version that is already on the server (a fault step)."""
+        service = self._service(service)
+        if version not in self.world.services[service].versions:
+            raise VerbError(f"{service} has no version {version} on this server")
+        key = version_key(service)
+        current = env_value(self.world.versions_path, key)
+        write_env_value(self.world.versions_path, key, version)
+        shown = (
+            f"sed -i 's/^{key}=.*/{key}={version}/' {self.world.versions_file}"
+            f" && docker compose up -d {service}"
+        )
+        done = self._compose("up", "-d", service)
+        note = f"{service}: {current} -> {version}\n"
+        return self._result(
+            "deploy",
+            service,
+            shown,
+            CommandResult(done.exit_code, note + done.output, done.duration_ms),
+        )
+
     def rollback(self, service: str) -> VerbResult:
         service = self._service(service)
         current, previous = self.previous_version(service)
@@ -302,6 +323,10 @@ class Verbs:
             return self.set_config(target, params["key"], params["value"])
         if verb == "set_flag":
             return self.set_flag(target, params["flag"], params["value"])
+        if verb == "deploy":
+            return self.deploy(target, params["version"])
+        if verb == "restart":
+            return self.restart(target)
         raise VerbError(f"fault verb not supported yet: {verb}")
 
     def run_button(self, verb: str, target: str, values: dict[str, str]) -> VerbResult:

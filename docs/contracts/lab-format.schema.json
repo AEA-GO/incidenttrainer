@@ -246,7 +246,7 @@
       "type": "object",
       "required": ["verb", "target"],
       "properties": {
-        "verb": { "enum": ["set_config", "set_flag", "deploy", "fill_disk", "kill_process", "add_latency", "cpu_load"] },
+        "verb": { "enum": ["set_config", "set_flag", "deploy", "restart", "fill_disk", "kill_process", "add_latency", "cpu_load"] },
         "target": { "$ref": "#/$defs/service" },
         "at": { "$ref": "#/$defs/seconds" },
         "params": { "type": "object" }
@@ -256,6 +256,7 @@
         { "properties": { "verb": { "const": "set_config" }, "params": { "type": "object", "additionalProperties": false, "required": ["key", "value"], "properties": { "key": { "$ref": "#/$defs/env_key" }, "value": { "$ref": "#/$defs/env_value" } } } }, "required": ["params"] },
         { "properties": { "verb": { "const": "set_flag" }, "params": { "type": "object", "additionalProperties": false, "required": ["flag", "value"], "properties": { "flag": { "$ref": "#/$defs/env_key" }, "value": { "enum": ["true", "false"] } } } }, "required": ["params"] },
         { "properties": { "verb": { "const": "deploy" }, "params": { "type": "object", "additionalProperties": false, "required": ["version"], "properties": { "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" } } } }, "required": ["params"] },
+        { "properties": { "verb": { "const": "restart" }, "params": { "type": "object", "maxProperties": 0 } } },
         { "properties": { "verb": { "const": "fill_disk" }, "params": { "type": "object", "additionalProperties": false, "required": ["path", "size_mb", "content"], "properties": { "path": { "type": "string", "pattern": "^/[A-Za-z0-9._/-]{1,200}$" }, "size_mb": { "type": "integer", "minimum": 1, "maximum": 8192 }, "content": { "enum": ["logs", "zeros"] } } } }, "required": ["params"] },
         { "properties": { "verb": { "const": "kill_process" }, "params": { "type": "object", "additionalProperties": false, "properties": { "signal": { "enum": ["KILL", "TERM"], "default": "KILL" } } } } },
         { "properties": { "verb": { "const": "add_latency" }, "params": { "type": "object", "additionalProperties": false, "required": ["delay_ms"], "properties": { "delay_ms": { "type": "integer", "minimum": 1, "maximum": 30000 }, "jitter_ms": { "type": "integer", "minimum": 0, "maximum": 10000, "default": 0 } } } }, "required": ["params"] },
