@@ -1,6 +1,6 @@
 # Game states
 
-Version: **v0.2 (draft)**. Changes freely until v1; after v1, only through an ADR.
+Version: **v0.3 (draft)**. Changes freely until v1; after v1, through a reviewed PR.
 
 A game is always in exactly one state. The state is stored on the game's `META` item in DynamoDB (`state`, plus `end_reason` once ended) and returned by the agent's `GET /state`.
 Every state change is caused by an event from [events.md](events.md); the state is never changed without writing that event.

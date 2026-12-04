@@ -1,6 +1,6 @@
 # Data model (DynamoDB)
 
-Version: **v0.2 (draft)**. Changes freely until v1; after v1, only through an ADR.
+Version: **v0.3 (draft)**. Changes freely until v1; after v1, through a reviewed PR.
 
 One table, `itr-main`: string keys `pk` and `sk`, on-demand, TTL attribute `expires_at` (Unix seconds), point-in-time recovery, deletion protection.
 Used by the API, the gateway, the cleanup Lambda and our scripts. Event and state formats are in [events.md](events.md) and [game-states.md](game-states.md).
@@ -12,7 +12,7 @@ Used by the API, the gateway, the cleanup Lambda and our scripts. Event and stat
 | Invite code | `CODE#<code>` | `META` | `active` (bool), `games_total` (6), `games_used`, `note` (who got it; ours only), `created_at` | none (kept until we switch it off) |
 | Games played on a day | `CODE#<code>` | `DAY#<YYYY-MM-DD>` | `count` | 2 days |
 | A game on a code | `CODE#<code>` | `GAME#<started_at>#<game_id>` | `lab_id`, `state`, `end_reason`, `score`, `grade` | 30 days |
-| Game | `GAME#<game_id>` | `META` | `code`, `lab_id`, `lab_version`, `world`, `terminal`, `scoring` (level + the card's scoring block), `nickname`, `state`, `end_reason`, `severity`, `reopened`, `instance_id`, `private_ip`, `expires_at_server`, `created_at`, `ready_at`, `ended_at`, `last_seen_at`, `control_token` (contract 5), `events_synced_seq` (last agent seq copied) | 30 days |
+| Game | `GAME#<game_id>` | `META` | `code`, `lab_id`, `lab_version`, `world`, `terminal`, `scoring` (level + the card's scoring block), `nickname`, `state`, `end_reason`, `severity`, `reopened`, `instance_id`, `private_ip`, `expires_at_server`, `created_at`, `ready_at`, `ended_at`, `last_seen_at`, `heartbeat_lost_at`, `server_terminated_at`, `control_token` (contract 5), `events_synced_seq` (last agent seq copied) | 30 days |
 | Event | `GAME#<game_id>` | `EV#<by>#<seq, 6 digits>` | the event (`at`, `t`, `type`, `data`) | 30 days |
 | Result | `GAME#<game_id>` | `RESULT` | the output of `score()` | 30 days |
 | Feedback | `GAME#<game_id>` | `FEEDBACK` | `replay` (1-5), `stuck`, `fake`, `at` | 30 days |
@@ -27,7 +27,9 @@ Notes:
 - `game_id`: 22 random URL-safe characters (128 bits), so ids can't be guessed.
 - `code`: 8 characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (no 0/O, 1/I/L), shown as `K7QM-4XPA`; stored without the dash.
 - Dates for the per-day limit use **Europe/Kyiv**.
-- Event keys include the writer and its counter, so the gateway can copy the same event twice without creating a duplicate.
+- Event keys include the writer and its `seq`, so the gateway can copy the same event twice without creating a duplicate. Only the agent counts; the API, gateway and cleanup use a fixed `seq` per event type (events.md).
+- `heartbeat_lost_at`: when the gateway found the player idle. Set with the `heartbeat_lost` event, so that happens once.
+- `server_terminated_at`: set by the API or cleanup when it deletes the game's server. The gateway then answers `410 ended` for an ended game (contract 5).
 - Limits live in the table, so we can change them (e.g. raise the monthly cap) without a deploy.
 
 ## Access patterns
