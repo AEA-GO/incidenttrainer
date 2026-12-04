@@ -181,6 +181,7 @@ The agent runs every verb as a real command in the world's Compose folder and re
 | `set_config` | `key`, `value` | `sed -i 's/^KEY=.*/KEY=value/' config/<svc>.env && docker compose up -d <svc>` |
 | `set_flag` | `flag`, `value` (`"true"`/`"false"`) | same as `set_config`, for a feature flag |
 | `deploy` | `version` (one of the service's `versions`) | set `<SVC>_VERSION` in `.env`, `docker compose up -d <svc>` |
+| `restart` | none | `docker compose restart <svc>` |
 | `fill_disk` | `path` (under `data_mount`), `size_mb`, `content` (`logs` \| `zeros`) | writes a file of that size (realistic log lines for `logs`) |
 | `kill_process` | `signal` (`KILL` \| `TERM`) | `docker compose kill -s <signal> <svc>` |
 | `add_latency` | `delay_ms`, `jitter_ms` | `tc qdisc add dev eth0 root netem delay …` inside the service's network namespace |

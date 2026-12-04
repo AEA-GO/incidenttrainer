@@ -53,6 +53,12 @@ def validate_runbook(runbook: dict, world: World) -> list[str]:
             problems.append(
                 f"fault verb {step.get('verb')!r} isn't supported by this agent yet"
             )
+        elif step["verb"] == "deploy" and step.get("target") in world.services:
+            version = step.get("params", {}).get("version")
+            if version not in world.services[step["target"]].versions:
+                problems.append(
+                    f"deploy: {step['target']} has no version {version!r} on the server"
+                )
     problems += problems_with_actions(runbook["actions"], world)
     problems += problems_with_checks(runbook["checks"], world)
     problems += problems_with_chat(runbook["chat"], world)
