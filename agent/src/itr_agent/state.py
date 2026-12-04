@@ -43,7 +43,7 @@ GameState = Literal["booting", "ready", "paged", "investigating", "watching", "e
 HEALTH_EVENT_EVERY_S = 30
 ACTIONS_PER_MINUTE = 30
 IDEMPOTENCY_TTL_S = 600
-PLAYING = ("ready", "paged", "investigating", "watching")
+PLAYING = ("paged", "investigating", "watching")  # the buttons work
 log = logging.getLogger(__name__)
 
 
@@ -308,6 +308,11 @@ class Agent(OutcomeMixin, CommsMixin):
     def press(self, action_id: str, given: dict[str, str], key: str) -> dict:
         """Run one button (contract 2, POST /v1/actions). Returns the ActionResult."""
         with self._lock:
+            # Checked first: a refused press runs nothing, keeps no key, writes no event.
+            if self.state == "ready" and not self._ending:
+                raise AgentError(
+                    409, "not_paged", "The buttons work once you've been paged."
+                )
             if self.state not in PLAYING or self._ending:
                 raise AgentError(409, "game_over", "The game is over.")
             now = self.clock()

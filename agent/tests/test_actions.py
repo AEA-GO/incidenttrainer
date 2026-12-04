@@ -20,7 +20,7 @@ def report(control):
     return control.get("/control/v1/report", headers=AUTH).json()["events"]
 
 
-def test_toggle_flag_fixes_the_config(started, player, world, runner):
+def test_toggle_flag_fixes_the_config(paged, player, world, runner):
     assert "SEARCH_V2=true" in world.config_file("catalog").read_text()
 
     response = press(player, "catalog-flags", flag="SEARCH_V2", value="false")
@@ -33,12 +33,46 @@ def test_toggle_flag_fixes_the_config(started, player, world, runner):
     )
     assert result["exit_code"] == 0
     assert "Recreated" in result["output"]
-    assert result["t"] is None  # pressed before the page: no game time yet
+    assert result["t"] == 0  # paged, not acknowledged: pressing is allowed
     assert "SEARCH_V2=false" in world.config_file("catalog").read_text()
     assert runner.calls[-1][0][-3:] == ["up", "-d", "catalog"]
 
 
-def test_action_is_recorded_with_the_hidden_risky_flag(started, player, control):
+def test_press_before_the_page_is_refused(started, player, control, world, runner):
+    response = press(player, "catalog-flags", flag="SEARCH_V2", value="false")
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "error": {
+            "code": "not_paged",
+            "message": "The buttons work once you've been paged.",
+        }
+    }
+    assert len(runner.calls) == 1  # only the fault ran
+    assert "SEARCH_V2=true" in world.config_file("catalog").read_text()
+    assert all(event["type"] != "action" for event in report(control))
+    state = player.get("/v1/state", headers=PLAYER).json()
+    assert state["feed"]["items"] == []
+    assert all(change["by"] != "you" for change in state["changes"])
+
+
+def test_refused_press_leaves_the_key_and_the_rate_limit_unused(
+    started, agent, prometheus, player, runner
+):
+    for _ in range(31):  # more than the 30 a minute
+        assert press(player, "restart-catalog", key="early-click").status_code == 409
+
+    prometheus.fire("CheckoutErrorRateHigh", 31.0)
+    agent.tick()
+    first = press(player, "restart-catalog", key="early-click")
+    second = press(player, "restart-catalog", key="early-click")
+
+    assert first.status_code == 200
+    assert first.json() == second.json()
+    assert len([argv for argv, _ in runner.calls if "restart" in argv]) == 1
+
+
+def test_action_is_recorded_with_the_hidden_risky_flag(paged, player, control):
     response = press(player, "restart-storefront")
     assert "risky" not in response.json()
 
@@ -49,7 +83,7 @@ def test_action_is_recorded_with_the_hidden_risky_flag(started, player, control)
     assert action["data"]["risky"] is True
 
 
-def test_result_appears_in_the_feed_and_recent_changes(started, agent, player, clock):
+def test_result_appears_in_the_feed_and_recent_changes(paged, agent, player, clock):
     agent.prometheus.fire("CheckoutErrorRateHigh", 30)
     agent.tick()
     clock.advance(95)
@@ -71,7 +105,7 @@ def test_result_appears_in_the_feed_and_recent_changes(started, agent, player, c
     assert later["feed"] == {"cursor": 1, "items": []}
 
 
-def test_read_only_buttons_are_not_changes(started, player):
+def test_read_only_buttons_are_not_changes(paged, player):
     response = press(player, "show-catalog-config")
     assert response.json()["command"] == "cat config/catalog.env"
     assert "SEARCH_V2=true" in response.json()["output"]
@@ -79,7 +113,7 @@ def test_read_only_buttons_are_not_changes(started, player):
     assert all(change["by"] != "you" for change in state["changes"])
 
 
-def test_same_key_runs_once(started, player, runner):
+def test_same_key_runs_once(paged, player, runner):
     first = press(player, "restart-catalog", key="click-123")
     second = press(player, "restart-catalog", key="click-123")
     assert first.json() == second.json()
@@ -87,7 +121,7 @@ def test_same_key_runs_once(started, player, runner):
     assert len(restarts) == 1
 
 
-def test_idempotency_key_is_required(started, player):
+def test_idempotency_key_is_required(paged, player):
     response = player.post(
         "/v1/actions", json={"action_id": "restart-catalog"}, headers=PLAYER
     )
@@ -103,14 +137,14 @@ def test_idempotency_key_is_required(started, player):
         ("restart-catalog", {"extra": "1"}, 422, "bad_input"),
     ],
 )
-def test_bad_presses(started, player, runner, action_id, given, status, code):
+def test_bad_presses(paged, player, runner, action_id, given, status, code):
     response = press(player, action_id, **given)
     assert response.status_code == status
     assert response.json()["error"]["code"] == code
     assert len(runner.calls) == 1  # only the fault ran
 
 
-def test_one_action_at_a_time(started, agent, player):
+def test_one_action_at_a_time(paged, agent, player):
     agent._action_lock.acquire()
     try:
         response = press(player, "restart-catalog")
@@ -121,7 +155,7 @@ def test_one_action_at_a_time(started, agent, player):
     assert response.headers["Retry-After"] == "2"
 
 
-def test_at_most_30_actions_a_minute(started, player, clock):
+def test_at_most_30_actions_a_minute(paged, player, clock):
     for i in range(30):
         assert (
             press(player, "show-catalog-config", key=f"key-{i:04d}").status_code == 200

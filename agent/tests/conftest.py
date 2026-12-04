@@ -170,9 +170,15 @@ PLAYER = {"X-Itr-Game-Id": GAME_ID}
 
 
 @pytest.fixture
-def investigating(started, agent, prometheus, player) -> None:
-    """Paged and acknowledged: the player is working on it. The shop is still broken."""
+def paged(started, agent, prometheus) -> None:
+    """The page has fired, not yet acknowledged. The shop is broken."""
     prometheus.error_rates = {"storefront": 31.0, "catalog": 30.0}
     prometheus.fire("CheckoutErrorRateHigh", 31.0)
     agent.tick()
+    assert agent.state == "paged"
+
+
+@pytest.fixture
+def investigating(paged, player) -> None:
+    """Paged and acknowledged: the player is working on it. The shop is still broken."""
     assert player.post("/v1/ack", headers=PLAYER).status_code == 200
