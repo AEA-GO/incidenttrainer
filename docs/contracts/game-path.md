@@ -1,6 +1,6 @@
 # Contract 5: game path and game cookie
 
-Version: **v0.1 (draft)**. Changes freely until v1; after v1, only through an ADR.
+Version: **v0.2 (draft)**. Changes freely until v1; after v1, through a reviewed PR.
 
 Everything a player does during a game goes through one path, `/s/<game_id>/...`, on our one domain.
 CloudFront sends it to the **gateway** (nginx + gateway-auth), which checks the **game cookie** and forwards to the player's own game server.
@@ -17,9 +17,9 @@ The API issues the cookie (contract 3); the agent behind it is contract 2.
 
 - `<id>` is the game id: 22 characters `[A-Za-z0-9_-]` (128 random bits).
 - Port 8081 (agent control) is **never** reachable through these paths.
-- The gateway takes the server address **only** from DynamoDB, never from the request, and refuses any address outside the sandbox subnet (`10.20.0.0/20`).
+- The gateway takes the server address **only** from DynamoDB, never from the request, and refuses any address outside the three sandbox subnets (`10.20.0.0/20`, `10.20.32.0/20`, `10.20.48.0/20`; zones a, b, c).
 
-**Why Grafana keeps the full path:** Grafana builds its links from `root_url`, so it must know the exact sub-path. The game id is only known at claim time, so the agent starts Grafana then with `GF_SERVER_ROOT_URL=<public_base_url>/s/<id>/grafana/` and `GF_SERVER_SERVE_FROM_SUB_PATH=true` (contract 2, `claim`). Other Grafana settings are baked into the image: anonymous access as Viewer, embedding allowed, dark theme, Explore allowed for viewers, no login form.
+**Why Grafana keeps the full path:** Grafana builds its links from `root_url`, so it must know the exact sub-path. The game id is only known at claim time, so the agent starts Grafana then with `GF_SERVER_ROOT_URL=<public_base_url>/s/<id>/grafana/` and `GF_SERVER_SERVE_FROM_SUB_PATH=true` (contract 2, `claim`). The claim answers at once and Grafana restarts in the background; the website shows that the dashboards are starting until `/s/<id>/grafana/api/health` answers. Other Grafana settings are baked into the image: anonymous access as Viewer, embedding allowed, dark theme, Explore allowed for viewers, no login form.
 
 **Why the terminal path is stripped:** our own xterm.js client talks to ttyd directly (`GET token`, then a WebSocket on `ws` with subprotocol `tty`), so ttyd needs no per-game setting. ttyd runs with `-W` (writable), `-m 2` (a reload can reconnect), `-P 30` (ping), as user `oncall` with passwordless sudo. The agent starts it only for labs with `terminal: true`.
 
@@ -81,6 +81,8 @@ The API's signing code and gateway-auth's checking code must both have a test th
 | `ended`, server still running | agent (shows the end) | agent (it refuses changes) | Grafana | closed: `410 ended` |
 | `ended`, server gone | `410 ended` | `410 ended` | `410 ended` | `410 ended` |
 
+**Server gone** means any of: META has `server_terminated_at` (set by the API or cleanup when it deletes the game's server), META has no `private_ip`, or `expires_at_server` has passed. An ended game with its server gone answers `410 ended`. gateway-auth caches META for 60 s, so this can lag by up to a minute.
+
 `boot` contains the same progress as `GET /control/v1/ready` (`components`), so the boot screen needs only this one URL.
 
 ## gateway-auth as broker
@@ -89,11 +91,15 @@ A background loop (every 5 s) goes through the games in `ACTIVE` (data-model.md)
 
 | Game | What gateway-auth does |
 | --- | --- |
-| `booting` | `GET /control/v1/ready` until `booted`; then make the control token (32 random bytes) and save it on META with a condition (`attribute_not_exists(control_token)`, so two workers can't both claim); `POST /control/v1/claim`; read `labs/<lab>/v<version>/runbook.json` from S3; `PUT /control/v1/runbook`; write `agent_ready` and set state `ready` |
+| `booting` | `GET /control/v1/ready` until `booted`; then make the control token (32 random bytes) and save it on META with a condition (`attribute_not_exists(control_token)`, so two workers can't both claim); `POST /control/v1/claim`; read `labs/<lab>/v<version>/runbook.json` from S3; `PUT /control/v1/runbook`; write `agent_ready`, set state `ready` and `ready_at` |
 | `ready` … `watching` | every ~10 s `GET /control/v1/report?after_seq=<saved>`; write new events to DynamoDB; copy `state`, `severity`, `reopened` onto META |
-| idle: no request for 300 s | write `heartbeat_lost`; `POST /control/v1/end`; continue as below |
+| idle: no request for 300 s | write `heartbeat_lost` and set `heartbeat_lost_at` on META (so it happens once); `POST /control/v1/end`; continue as below |
 | agent says `ended` | copy the remaining events; **then** set META state `ended` (with the condition `state <> ended`); remove from `ACTIVE`; decrement the running counter |
 | agent unreachable for 60 s | write `ended` (reason `abandoned`, final health = last `health` event) itself; the cleanup Lambda deletes the server |
+
+**The runbook in S3.** `labs/<lab>/v<version>/runbook.json` is the runbook object itself, exactly as the labs repo builds it (`id`, `version`, `limits`, ...), with nothing around it. For `PUT /control/v1/runbook` (contract 2) the broker wraps it: `game_id` from the game, `lab_id` from its `id`, `lab_version` from its `version`, `limits` from its `limits` (or `{"time_limit_s": 2400}`), and the object itself as `runbook`.
+
+**The gateway's events** have fixed `seq` numbers (events.md), so writing one twice is harmless.
 
 Because META becomes `ended` only after the final events are saved, `POST /api/sessions/{id}/finish` (contract 3) can safely score as soon as it sees `ended`; until then it answers `409 not_ended` and the website retries after a couple of seconds.
 

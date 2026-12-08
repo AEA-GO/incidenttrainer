@@ -1,6 +1,6 @@
 # Contract 4: server launcher
 
-Version: **v0.1 (draft)**. Changes freely until v1; after v1, only through an ADR.
+Version: **v0.2 (draft)**. Changes freely until v1; after v1, through a reviewed PR.
 
 The API and the cleanup Lambda start, find and delete game servers **only** through this interface. Today it is one EC2 instance per game; later it can be a pre-booted pool, Spot, Firecracker or several games per host without touching the API.
 
@@ -30,6 +30,8 @@ class Server:
     state: ServerState
     launched_at: datetime
     expires_at: datetime
+    instance_type: str | None = None  # which size it got
+    zone: str | None = None  # availability zone
 
 
 class LaunchError(Exception):
@@ -65,11 +67,19 @@ How the API uses it (data-model.md, "Start shift"): transaction first, then `sta
 | `LocalLauncher` | laptop milestone (stage 4) | runs the world's `docker compose` on the laptop; one game at a time; address `127.0.0.1` |
 | `FakeLauncher` | unit tests | in memory; can be told to fail with each `LaunchError` kind |
 
-Chosen by the environment variable `ITR_LAUNCHER` (`ec2`, `local`, `fake`).
+Chosen by the environment variable `ITR_LAUNCHER` (`ec2`, `local`, `fake`). `ec2` also reads `ITR_SANDBOX_SUBNETS` (subnet ids, zone a first) and `ITR_TEMPLATE_PREFIX` (default `itr-main-`).
 
 ## `Ec2Launcher`
 
 ### `start`
+
+First it looks for a `pending` or `running` server tagged with the game id and returns it if there is one. Otherwise it tries, in this order, until one launch works:
+
+1. `t4g.medium` in the sandbox subnet of zone a, then b, then c
+2. `m7g.medium` in a, b, c
+3. `m6g.medium` in a, b, c
+
+Only a `capacity` error moves on to the next try; any other error is raised at once. No new try starts after 9 s. `n` is the number of the try, from 0.
 
 ```python
 ec2.run_instances(
@@ -79,7 +89,9 @@ ec2.run_instances(
     },
     MinCount=1,
     MaxCount=1,
-    ClientToken=spec.game_id,  # idempotency: same token -> same instance
+    ClientToken=f"{spec.game_id}-{n}",  # same try again -> same instance
+    InstanceType=instance_type,  # overrides the template
+    SubnetId=subnet_id,  # the template has no subnet
     TagSpecifications=[
         {
             "ResourceType": rt,
@@ -99,18 +111,18 @@ ec2.run_instances(
     ],
 )
 ```
-- Nothing else is passed: everything else comes from the launch template, and IAM refuses overrides (below).
+- Nothing else is passed: everything else comes from the launch template. IAM allows only these sizes and the sandbox subnets (below).
 - `PrivateIpAddress` is already in the response, so `start` returns the address immediately.
 - Launch-time tags merge with the template's tags (same key: launch-time value wins).
-- boto3 client settings: connect timeout 3 s, read timeout 8 s, retry mode `standard`, 3 attempts.
+- boto3 client settings: connect timeout 3 s, read timeout 8 s. `run_instances` gets no SDK retries (1 attempt), so a capacity error moves on at once; the other calls use retry mode `standard`, 3 attempts.
 
 ### Launch template `itr-main-<world>` (Terraform, `infra/modules/sandbox`)
 
 | Setting | Value | Why |
 | --- | --- | --- |
 | Image | `resolve:ssm:/itr/worlds/<world>/ami` | labs CI updates the parameter (data type `aws:ec2:image`); no template change per image |
-| Instance type | `t4g.medium` | ~2.5 GB used of 4 GB |
-| Network | sandbox subnet, sandbox security group, no public IP | no internet, only the gateway may connect |
+| Instance type | `t4g.medium` | ~2.5 GB used of 4 GB. `start` may pick a fallback size (above) |
+| Network | sandbox security group, no subnet in the template (`start` picks one of the three), no public IP | no internet, only the gateway may connect |
 | IAM instance profile | none | nothing to steal |
 | Metadata | IMDSv2 required, hop limit 1, instance tags in metadata **off** | containers can't reach it; tags not exposed |
 | Shutdown behaviour | terminate | the self-destruct timer deletes the server, not just stops it |
@@ -131,97 +143,43 @@ ec2.run_instances(
 
 | EC2 error code | `LaunchError.kind` | Retryable |
 | --- | --- | --- |
-| `InsufficientInstanceCapacity`, `Unsupported` | `capacity` | yes (later: try the second zone) |
+| `InsufficientInstanceCapacity`, `InsufficientCapacity`, `Unsupported` | `capacity` | yes; raised only when no try worked (above) |
 | `VcpuLimitExceeded`, `InstanceLimitExceeded` | `quota` | no |
-| `InvalidLaunchTemplate*`, `InvalidAMIID*`, `InvalidParameter*`, `UnauthorizedOperation` | `config` | no, and it alerts Telegram: our setup is broken |
+| `InvalidLaunchTemplate*`, `InvalidAMIID*`, `InvalidParameter*`, `InvalidSubnetID.NotFound`, `InvalidGroup.NotFound`, `UnauthorizedOperation` | `config` | no, and it alerts Telegram: our setup is broken |
 | anything else | `unknown` | yes |
 
 The API shows the player `start_failed` ("We couldn't start a server. Your game wasn't used.") in every case.
 
 ### IAM for the API and cleanup roles
 
-Account and template ids come from Terraform; the shape:
+The exact policy is in `infra/modules/api/main.tf`. What it allows the launcher:
 
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Sid": "LaunchOnlyFromOurTemplate",
-      "Effect": "Allow",
-      "Action": "ec2:RunInstances",
-      "Resource": "arn:aws:ec2:eu-central-1:557541683274:instance/*",
-      "Condition": {
-        "ArnLike": { "ec2:LaunchTemplate": "arn:aws:ec2:eu-central-1:557541683274:launch-template/<sandbox template id>" },
-        "StringEquals": { "ec2:InstanceType": "t4g.medium" },
-        "Null": { "aws:RequestTag/itr-game": "false" }
-      }
-    },
-    {
-      "Sid": "ResourcesMustComeFromTheTemplate",
-      "Effect": "Allow",
-      "Action": "ec2:RunInstances",
-      "Resource": [
-        "arn:aws:ec2:eu-central-1:557541683274:subnet/*",
-        "arn:aws:ec2:eu-central-1:557541683274:security-group/*",
-        "arn:aws:ec2:eu-central-1:557541683274:network-interface/*",
-        "arn:aws:ec2:eu-central-1:557541683274:volume/*",
-        "arn:aws:ec2:eu-central-1::image/*"
-      ],
-      "Condition": {
-        "ArnLike": { "ec2:LaunchTemplate": "arn:aws:ec2:eu-central-1:557541683274:launch-template/<sandbox template id>" },
-        "Bool": { "ec2:IsLaunchTemplateResource": "true" }
-      }
-    },
-    {
-      "Sid": "UseTheTemplate",
-      "Effect": "Allow",
-      "Action": "ec2:RunInstances",
-      "Resource": "arn:aws:ec2:eu-central-1:557541683274:launch-template/<sandbox template id>"
-    },
-    {
-      "Sid": "TagOnlyWhileLaunching",
-      "Effect": "Allow",
-      "Action": "ec2:CreateTags",
-      "Resource": ["arn:aws:ec2:eu-central-1:557541683274:instance/*", "arn:aws:ec2:eu-central-1:557541683274:volume/*"],
-      "Condition": { "StringEquals": { "ec2:CreateAction": "RunInstances" } }
-    },
-    {
-      "Sid": "ReadTheAmiParameter",
-      "Effect": "Allow",
-      "Action": "ssm:GetParameters",
-      "Resource": "arn:aws:ssm:eu-central-1:557541683274:parameter/itr/worlds/*"
-    },
-    {
-      "Sid": "TerminateOnlyGameServers",
-      "Effect": "Allow",
-      "Action": "ec2:TerminateInstances",
-      "Resource": "arn:aws:ec2:eu-central-1:557541683274:instance/*",
-      "Condition": {
-        "Null": { "aws:ResourceTag/itr-game": "false" },
-        "StringEquals": { "aws:ResourceTag/env": "main" }
-      }
-    },
-    {
-      "Sid": "Describe",
-      "Effect": "Allow",
-      "Action": "ec2:DescribeInstances",
-      "Resource": "*"
-    }
-  ]
-}
-```
+| Action | Only |
+| --- | --- |
+| `ec2:RunInstances`: instance | from our launch templates, size `t4g.medium`, `m7g.medium` or `m6g.medium`, with an `itr-game` tag |
+| `ec2:RunInstances`: launch template | our game templates |
+| `ec2:RunInstances`: subnet, network interface | the three sandbox subnets |
+| `ec2:RunInstances`: security group | the one in our template |
+| `ec2:RunInstances`: disks | from our templates |
+| `ec2:RunInstances`: image | images owned by our account |
+| `ec2:CreateTags` | on instances and volumes, only while launching |
+| `ssm:GetParameters` | `/itr/worlds/*` |
+| `ec2:TerminateInstances` | instances tagged `itr-game` and `env=main` |
+| `kms` (keys for the encrypted disks) | only through EC2 |
+| `ec2:DescribeInstances` | any |
+
 The cleanup role needs only `DescribeInstances` and `TerminateInstances`. The `itr-guardrails` policy still applies on top (region, instance sizes). Terraform `plan` plus one real launch from the `main` environment are the real check of this policy; EC2's IAM evaluation for `RunInstances` touches many resource types, so expect one or two rounds of fixing.
 
 ## Required tests
 
 - `FakeLauncher` and `Ec2Launcher` (with moto) pass the same test set: `start` twice with the same game returns one server; `stop` twice is fine; `stop` of an unknown id is fine; `list` shows started servers and not stopped ones; each `LaunchError` kind is raised for its EC2 error.
-- A test that `start` sends nothing but the template, counts, client token and tags (guards against someone adding overrides).
+- A test that `start` sends nothing but the template, counts, client token, subnet, instance type and tags (guards against someone adding more overrides).
+- Tests for the fallback: the order of tries, the error when none works, and the time limit.
 
 ## Cost
 
-The launch template, the SSM parameter (standard tier) and the IAM policy are free. Each game server is ~3 cents (t4g.medium ≈ $0.04/hour for up to 45 min, plus disks), as before.
+The launch template, the SSM parameter (standard tier) and the IAM policy are free. Each game server is ~3 cents (t4g.medium ≈ $0.04/hour for up to 45 min, plus disks), as before. A fallback `m7g.medium` game is ~4 cents; a server outside zone a adds ~0.1 cent of cross-zone traffic.
 
 ## Changes to this contract
 
-New optional fields on `ServerSpec` or `Server` (e.g. `size`, `zone`): minor version. Changing method meaning: ADR.
+New optional fields on `ServerSpec` or `Server` (e.g. `instance_type`, `zone`): minor version. Changing method meaning after v1: a reviewed PR.
