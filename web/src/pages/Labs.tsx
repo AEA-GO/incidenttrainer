@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
+import { ForgetCode } from "../components/ForgetCode";
 import { Eyebrow, Notice, Page } from "../components/Layout";
 import { LevelTag } from "../components/LevelTag";
 import { ApiError, type Course, api } from "../lib/api";
@@ -28,12 +29,19 @@ export function Labs() {
           <>
             <h1 className="mt-2 font-display text-4xl font-black">{course.title}</h1>
             {course.summary && <p className="mt-3 max-w-2xl text-muted">{course.summary}</p>}
-            {code && course.invite ? (
+            {code && (
               <p className="mt-4 font-mono text-xs text-faint">
-                Code {shown(code)} · {course.invite.games_left} of {course.invite.games_total} games left ·{" "}
-                {course.invite.games_left_today} today
+                Code {shown(code)} ·{" "}
+                {course.invite && (
+                  <>
+                    {course.invite.games_left} of {course.invite.games_total} games left ·{" "}
+                    {course.invite.games_left_today} today ·{" "}
+                  </>
+                )}
+                <ForgetCode />
               </p>
-            ) : (
+            )}
+            {!(code && course.invite) && (
               <div className="mt-6">
                 <Notice>
                   You need an invite code to play. <Link to="/" className="underline">Enter it here</Link>.

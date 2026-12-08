@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
+import { ForgetCode } from "../components/ForgetCode";
 import { Button, Eyebrow, Notice, Page } from "../components/Layout";
 import { LevelTag } from "../components/LevelTag";
 import { ApiError, type LabCard, api } from "../lib/api";
@@ -82,6 +83,7 @@ export function Lab() {
                   <Button type="submit" disabled={starting}>{starting ? "Starting…" : "Start shift"}</Button>
                 </div>
                 <p className="mt-2 text-xs text-faint">A real server starts for you. It takes about two minutes.</p>
+                <p className="mt-2 text-xs text-faint"><ForgetCode disabled={starting} /></p>
               </form>
             ) : (
               <div className="mt-10"><Notice>You need an invite code to play. <Link to="/" className="underline">Enter it here</Link>.</Notice></div>

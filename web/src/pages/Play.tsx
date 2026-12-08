@@ -4,7 +4,7 @@ import { Notice, Page } from "../components/Layout";
 import { ApiError, api } from "../lib/api";
 import { normalise, saveCode } from "../lib/invite";
 
-// The invite link (/play?code=XXXX): check the code, keep it for this tab, then drop it
+// The invite link (/play?code=XXXX): check the code, remember it, then drop it
 // from the address bar (the code is never in a URL after this page).
 export function Play() {
   const [params] = useSearchParams();
